@@ -20,14 +20,34 @@ ASR Appliance Processes and Services
 
 ## Azure Migrate project deployment
 
-[MaC\bicep\migrate.bicep](MaC/bicep/migrate.bicep) creates a resource group and an
-Azure Migrate project. Run [MaC\bicep\deploy.ps1](MaC/bicep/deploy.ps1) with
-Azure PowerShell (`Az.Resources`) and the Bicep CLI installed and available on
-`PATH`. Sign in with `Connect-AzAccount` and select the target subscription with
-`Set-AzContext` before deploying.
+[MaC\bicep\migrate.bicep](MaC/bicep/migrate.bicep) creates a resource group, a
+StorageV2 storage account for migration artifacts, an Azure Migrate project
+(`utilityStorageAccountId` linked to the storage account, `SystemAssigned`
+identity), a Recovery Services vault (`Microsoft.RecoveryServices/vaults`,
+`RS0`/`Standard`, `SystemAssigned` identity), all five standard server
+solutions (`Servers-Assessment-ServerAssessment`,
+`Servers-Discovery-ServerDiscovery`, `Servers-Migration-ServerMigration`,
+`Servers-Migration-ServerMigration_DataReplication`, and
+`Servers-Migration-ServerMigration_Replication` pointing `asrVaultId` to the
+Recovery Services vault), `replicationVaultSettings/default` pointing back to
+`Servers-Migration-ServerMigration_Replication`, and RBAC assignments for both
+managed identities (including `Storage Blob Data Contributor`, `Storage Account
+Contributor`, and `Storage File Data SMB Share Contributor` for the Recovery
+Services vault on the storage account, plus `Azure Migrate Service Reader` and
+`Storage Blob Data Contributor` for the Migrate project). The vault defaults to
+`rsv-<name>` (customizable via `-VaultName` / `vaultName`) and the storage
+account name is generated automatically unless `-StorageAccountName` /
+`storageAccountName` is provided. Run [MaC\bicep\deploy.ps1](MaC/bicep/deploy.ps1)
+with Azure PowerShell (`Az.Accounts`, `Az.Resources`) and the Bicep CLI
+installed and available on `PATH`; after the deployment succeeds, the script
+calls `registerTool` for `ServerMigration_Replication` so the linked Recovery
+Services vault appears under the Migrate project in the Azure portal. Sign in
+with `Connect-AzAccount` and select the target subscription with `Set-AzContext`
+before deploying.
 
 Use an identity with Azure Migrate Owner or higher permissions and permission to
-deploy at subscription scope and create the resource group. Choose a region
+deploy at subscription scope, create the resource group, and create RBAC role
+assignments. Choose a region
 [supported by Azure Migrate](https://learn.microsoft.com/azure/migrate/supported-geographies).
 If reusing a resource group, specify its existing location.
 
@@ -37,7 +57,7 @@ From the repository root, deploy a project with public connectivity:
 .\Migration\MaC\bicep\deploy.ps1 `
     -Name 'migrate-demo' `
     -ResourceGroupName 'migrate-rg' `
-    -Location 'centralus' `
+    -Location 'westus2' `
     -Connectivity Public
 ```
 
@@ -47,29 +67,38 @@ For private connectivity, supply an existing subnet resource ID:
 .\Migration\MaC\bicep\deploy.ps1 `
     -Name 'migrate-private' `
     -ResourceGroupName 'migrate-private-rg' `
-    -Location 'centralus' `
+    -Location 'westus2' `
     -Connectivity Private `
     -PrivateEndpointSubnetId '/subscriptions/<subscription-id>/resourceGroups/network-rg/providers/Microsoft.Network/virtualNetworks/migrate-vnet/subnets/private-endpoints'
 ```
 
-Private mode disables public network access and creates a private endpoint in
-the virtual network's region, the
-`privatelink.prod.migration.windowsazure.com` private DNS zone, a virtual network
-link, and a private DNS zone group. The subnet must have available IP addresses,
-and the deploying identity needs permission to read the virtual network, join
-the subnet, and link the private DNS zone to the virtual network. The network
-may be in a different resource group or subscription.
+Private mode disables public network access on the Azure Migrate project,
+Recovery Services vault, and migration artifacts storage account, and creates
+private endpoints in the virtual network's region (`Default` for the Migrate
+project, `AzureSiteRecovery` for the Recovery Services vault, and `blob` for
+the storage account), along with the
+`privatelink.prod.migration.windowsazure.com`,
+`privatelink.siterecovery.windowsazure.com`, and
+`privatelink.blob.core.windows.net` private DNS zones, virtual network links,
+and private DNS zone groups. The subnet must have available IP addresses (Azure
+Site Recovery private endpoints allocate 5 private IPs initially, plus 2 more
+when replication is enabled), and the deploying identity needs permission to
+read the virtual network, join the subnet, and link the private DNS zones to
+the virtual network. The network may be in a different resource group or
+subscription.
 
 The appliance needs connectivity to this network through peering, VPN, or
 ExpressRoute. Configure DNS forwarding for on-premises/custom DNS as needed.
-This template provisions the project and its connectivity, not appliances,
-assessment/discovery tools, or their additional private endpoints. Add tools and
-register appliances separately through Azure Migrate. Plan connectivity when
-creating the project; Azure Migrate does not support converting an existing
-public project to private endpoint connectivity.
+This template provisions the project, connected Recovery Services vault,
+migration artifacts storage account, RBAC permissions, and their connectivity;
+register the on-premises replication appliance separately through Azure
+Migrate. Plan connectivity when creating the project; Azure Migrate does not
+support converting an existing public project to private endpoint connectivity.
 
-The deployment returns `migrateProjectId` and `privateEndpointId`; the latter is
-empty for public deployments.
+The deployment returns `migrateProjectId`, `recoveryServicesVaultId`,
+`storageAccountId`, `privateEndpointId`, `vaultPrivateEndpointId`, and
+`storagePrivateEndpointId`; the private endpoint outputs are empty for public
+deployments.
 
 Run the deployment script's isolated regression tests with the Windows
 PowerShell 5.1 bundled Pester 3.4 runner. These tests mock Azure deployment calls

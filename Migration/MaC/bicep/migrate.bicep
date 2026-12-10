@@ -10,11 +10,20 @@ param name string
 @maxLength(90)
 param resourceGroupName string
 
-@description('Azure region for the resource group and Azure Migrate project.')
+@description('Azure region for the resource group, Azure Migrate project, Recovery Services vault, and storage account.')
 @minLength(1)
 param location string
 
-@description('Public enables public network access. Private disables it and creates a private endpoint and DNS resources.')
+@description('Recovery Services vault name. Defaults to rsv-<name>. Use 2-50 letters, numbers, or hyphens, starting with a letter.')
+@minLength(2)
+@maxLength(50)
+param vaultName string = 'rsv-${name}'
+
+@description('Optional storage account name for migration artifacts (3-24 lowercase letters or numbers). Leave empty to generate a unique name.')
+@maxLength(24)
+param storageAccountName string = ''
+
+@description('Public enables public network access on the project, vault, and storage account. Private disables it and creates private endpoints and DNS resources.')
 @allowed([
   'Public'
   'Private'
@@ -35,10 +44,16 @@ module project 'migrate-project.bicep' = {
   params: {
     name: name
     location: location
+    vaultName: vaultName
+    storageAccountName: storageAccountName
     connectivity: connectivity
     privateEndpointSubnetId: privateEndpointSubnetId
   }
 }
 
 output migrateProjectId string = project.outputs.migrateProjectId
+output recoveryServicesVaultId string = project.outputs.recoveryServicesVaultId
+output storageAccountId string = project.outputs.storageAccountId
 output privateEndpointId string = project.outputs.privateEndpointId
+output vaultPrivateEndpointId string = project.outputs.vaultPrivateEndpointId
+output storagePrivateEndpointId string = project.outputs.storagePrivateEndpointId
